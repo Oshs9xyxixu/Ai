@@ -54,6 +54,12 @@
     }
     .user { align-self: flex-start; background: var(--user); }
     .bot { align-self: flex-end; background: var(--bot); border: 1px solid var(--border); }
+    .bot img {
+      max-width: 100%;
+      border-radius: 10px;
+      display: block;
+      margin-top: 4px;
+    }
     form {
       padding: 10px 12px;
       background: var(--card);
@@ -98,15 +104,16 @@
   </header>
 
   <div id="chat">
-    <div class="msg bot">أهلاً! النموذج يشتغل مباشرة داخل متصفحك بدون سيرفر.</div>
+    <div class="msg bot">أهلاً! النموذج يشتغل مباشرة داخل متصفحك بدون سيرفر.
+لتوليد صورة اكتب: <b>صورة</b> متبوعة بالوصف (مثال: صورة سيارة رياضية في الليل).</div>
   </div>
 
   <form id="form">
-    <input id="input" placeholder="اكتب رسالتك..." autocomplete="off" disabled />
+    <input id="input" placeholder="اكتب رسالتك أو (صورة ...) لتوليد صورة" autocomplete="off" disabled />
     <button id="send" type="submit" disabled>إرسال</button>
   </form>
 
-  <footer>يعمل محلياً في المتصفح عبر ONNX Runtime Web</footer>
+  <footer>يعمل محلياً في المتصفح عبر ONNX Runtime Web • توليد الصور عبر Pollinations</footer>
 
   <script>
     const statusEl = document.getElementById("status");
@@ -218,12 +225,14 @@
         sendEl.disabled = false;
       } catch (err) {
         console.error(err);
-        statusEl.textContent = "فشل التحميل";
-        addMsg("خطأ التحميل: " + err.message, "bot");
+        statusEl.textContent = "جاهز للصور فقط ⚠️";
+        inputEl.disabled = false;
+        sendEl.disabled = false;
+        addMsg("تنبيه تحميل النموذج: " + err.message, "bot");
       }
     }
 
-    async function generate(prompt, maxNew = 60) {
+    async function generate(prompt, maxNew = 80) {
       const blockSize = config.block_size || 128;
       let ids = encode(prompt);
       if (ids.length === 0) ids = [0];
@@ -252,15 +261,41 @@
     formEl.addEventListener("submit", async (e) => {
       e.preventDefault();
       const text = inputEl.value.trim();
-      if (!text || !session) return;
+      if (!text) return;
       inputEl.value = "";
       inputEl.disabled = true;
       sendEl.disabled = true;
 
       addMsg(text, "user");
       const botDiv = addMsg("...", "bot");
+
+      // توليد صورة مجانية عبر Pollinations عند البدء بـ "صورة " أو "/img "
+      if (text.startsWith("صورة ") || text.startsWith("/img ")) {
+        const prompt = text.replace(/^(صورة|\/img)\s+/, "").trim();
+        const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&nologo=true`;
+        const img = document.createElement("img");
+        img.src = imgUrl;
+        img.alt = prompt;
+        img.onload = () => { chatEl.scrollTop = chatEl.scrollHeight; };
+        img.onerror = () => { botDiv.textContent = "تعذر توليد الصورة، حاول بوصف آخر."; };
+        botDiv.textContent = "جاري توليد الصورة...";
+        botDiv.appendChild(img);
+        inputEl.disabled = false;
+        sendEl.disabled = false;
+        inputEl.focus();
+        return;
+      }
+
+      if (!session) {
+        botDiv.textContent = "النموذج النصي غير محمّل حالياً.";
+        inputEl.disabled = false;
+        sendEl.disabled = false;
+        inputEl.focus();
+        return;
+      }
+
       try {
-        const reply = await generate(text, 60);
+        const reply = await generate(text, 80);
         botDiv.textContent = reply || "(رد فارغ)";
       } catch (err) {
         console.error(err);
