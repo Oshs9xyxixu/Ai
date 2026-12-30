@@ -100,7 +100,7 @@
 <body>
   <header>
     <span>MiniGPT</span>
-    <span id="status">جاري تحميل النموذج (55 MB)...</span>
+    <span id="status">جاري تحميل النموذج...</span>
   </header>
 
   <div id="chat">
@@ -116,7 +116,7 @@
   <footer>يعمل محلياً في المتصفح عبر ONNX Runtime Web • توليد الصور عبر Pollinations</footer>
 
   <script>
-    const MODEL_URL = "https://corsproxy.io/?url=" + encodeURIComponent("https://github.com/Oshs9xyxixu/Ai/releases/download/V2/model.onnx");
+    const MODEL_URL = "https://huggingface.co/Abdullahsam/minigpt/resolve/main/model.onnx";
 
     const statusEl = document.getElementById("status");
     const chatEl = document.getElementById("chat");
@@ -261,12 +261,12 @@
     async function init() {
       try {
         config = await (await fetch("config.json")).json();
-        if (config.vocab_size) vocabSize = config.vocabSize;
+        if (config.vocab_size) vocabSize = config.vocab_size;
 
         const tok = await (await fetch("tokenizer.json")).json();
         loadTokenizer(tok);
 
-        statusEl.textContent = "جاري تنزيل model.onnx (55 MB)...";
+        statusEl.textContent = "جاري تنزيل model.onnx...";
         const modelResp = await fetch(MODEL_URL);
         if (!modelResp.ok) {
           throw new Error(`فشل تنزيل المودل (${modelResp.status})`);
