@@ -275,14 +275,8 @@
         loadTokenizer(tok);
 
         step = "model.onnx";
-        statusEl.textContent = "3/3 جاري تنزيل model.onnx (55 MB)...";
-        const modelResp = await fetch(MODEL_URL);
-        if (!modelResp.ok) throw new Error(`model.onnx (${modelResp.status})`);
-        const modelBuffer = await modelResp.arrayBuffer();
-
-        step = "تشغيل النموذج";
-        statusEl.textContent = "جاري تشغيل النموذج...";
-        session = await ort.InferenceSession.create(modelBuffer, {
+        statusEl.textContent = "3/3 جاري تشغيل model.onnx...";
+        session = await ort.InferenceSession.create(MODEL_URL, {
           executionProviders: ["wasm"]
         });
         inputName = session.inputNames[0];
