@@ -116,7 +116,7 @@
   <footer>يعمل محلياً في المتصفح عبر ONNX Runtime Web • توليد الصور عبر Pollinations</footer>
 
   <script>
-    const MODEL_URL = "https://github.com/Oshs9xyxixu/Ai/releases/download/V2/model.onnx";
+    const MODEL_URL = "https://corsproxy.io/?url=" + encodeURIComponent("https://github.com/Oshs9xyxixu/Ai/releases/download/V2/model.onnx");
 
     const statusEl = document.getElementById("status");
     const chatEl = document.getElementById("chat");
@@ -171,7 +171,6 @@
     } = {}) {
       const adjusted = Float64Array.from(logits);
 
-      // تطبيق عقوبة التكرار (مطابق لـ model.py)
       if (repetitionPenalty !== 1.0 && seenIds && seenIds.length > 0) {
         const seen = new Set(seenIds);
         for (const id of seen) {
@@ -195,7 +194,6 @@
         adjusted[i] /= temperature;
       }
 
-      // Top-K
       let candidates = Array.from(adjusted, (val, idx) => ({ idx, val }));
       candidates.sort((a, b) => b.val - a.val);
 
@@ -203,7 +201,6 @@
         candidates = candidates.slice(0, topK);
       }
 
-      // Softmax على المرشحين
       const maxVal = candidates[0].val;
       let sum = 0;
       for (const c of candidates) {
@@ -212,7 +209,6 @@
       }
       for (const c of candidates) c.prob /= sum;
 
-      // Top-P (Nucleus sampling)
       if (topP > 0 && topP < 1) {
         let cumProb = 0;
         const filtered = [];
@@ -265,7 +261,7 @@
     async function init() {
       try {
         config = await (await fetch("config.json")).json();
-        if (config.vocab_size) vocabSize = config.vocab_size;
+        if (config.vocab_size) vocabSize = config.vocabSize;
 
         const tok = await (await fetch("tokenizer.json")).json();
         loadTokenizer(tok);
@@ -273,7 +269,7 @@
         statusEl.textContent = "جاري تنزيل model.onnx (55 MB)...";
         const modelResp = await fetch(MODEL_URL);
         if (!modelResp.ok) {
-          throw new Error(`فشل تنزيل المودل (${modelResp.status}). تأكد أن مستودع GitHub مضبوط على Public وليس Private.`);
+          throw new Error(`فشل تنزيل المودل (${modelResp.status})`);
         }
         const modelBuffer = await modelResp.arrayBuffer();
 
@@ -340,7 +336,6 @@
       addMsg(text, "user");
       const botDiv = addMsg("...", "bot");
 
-      // توليد صورة مجانية عبر Pollinations عند البدء بـ "صورة " أو "/img "
       if (text.startsWith("صورة ") || text.startsWith("/img ")) {
         const prompt = text.replace(/^(صورة|\/img)\s+/, "").trim();
         const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&nologo=true`;
