@@ -116,7 +116,7 @@
   <footer>يعمل محلياً في المتصفح عبر ONNX Runtime Web • توليد الصور عبر Pollinations</footer>
 
   <script>
-    const MODEL_URL = "https://huggingface.co/Abdullahsam/minigpt/resolve/main/model.onnx?download=true";
+    const MODEL_URL = "/model.onnx";
 
     const statusEl = document.getElementById("status");
     const chatEl = document.getElementById("chat");
@@ -275,8 +275,14 @@
         loadTokenizer(tok);
 
         step = "model.onnx";
-        statusEl.textContent = "3/3 جاري تشغيل model.onnx...";
-        session = await ort.InferenceSession.create(MODEL_URL, {
+        statusEl.textContent = "3/3 جاري تنزيل model.onnx (58 MB)...";
+        const modelResp = await fetch(MODEL_URL);
+        if (!modelResp.ok) throw new Error(`model.onnx (${modelResp.status})`);
+        const modelBuffer = await modelResp.arrayBuffer();
+
+        step = "تشغيل النموذج";
+        statusEl.textContent = "جاري تشغيل النموذج...";
+        session = await ort.InferenceSession.create(modelBuffer, {
           executionProviders: ["wasm"]
         });
         inputName = session.inputNames[0];
