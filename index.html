@@ -100,7 +100,7 @@
 <body>
   <header>
     <span>MiniGPT</span>
-    <span id="status">جاري تحميل النموذج...</span>
+    <span id="status">جاري تحميل النموذج (55 MB)...</span>
   </header>
 
   <div id="chat">
@@ -116,6 +116,8 @@
   <footer>يعمل محلياً في المتصفح عبر ONNX Runtime Web • توليد الصور عبر Pollinations</footer>
 
   <script>
+    const MODEL_URL = "https://github.com/Oshs9xyxixu/Ai/releases/download/V2/model.onnx";
+
     const statusEl = document.getElementById("status");
     const chatEl = document.getElementById("chat");
     const formEl = document.getElementById("form");
@@ -161,22 +163,76 @@
       return ids.join(" ");
     }
 
-    function sampleFromLogits(logits, temp = 0.8) {
-      let max = -Infinity;
-      for (let i = 0; i < logits.length; i++) if (logits[i] > max) max = logits[i];
-      const probs = new Float64Array(logits.length);
+    function sampleFromLogits(logits, seenIds, {
+      temperature = 0.65,
+      topK = 35,
+      topP = 0.9,
+      repetitionPenalty = 1.15
+    } = {}) {
+      const adjusted = Float64Array.from(logits);
+
+      // تطبيق عقوبة التكرار (مطابق لـ model.py)
+      if (repetitionPenalty !== 1.0 && seenIds && seenIds.length > 0) {
+        const seen = new Set(seenIds);
+        for (const id of seen) {
+          if (id >= 0 && id < adjusted.length) {
+            adjusted[id] = adjusted[id] > 0
+              ? adjusted[id] / repetitionPenalty
+              : adjusted[id] * repetitionPenalty;
+          }
+        }
+      }
+
+      if (temperature <= 0) {
+        let bestIdx = 0;
+        for (let i = 1; i < adjusted.length; i++) {
+          if (adjusted[i] > adjusted[bestIdx]) bestIdx = i;
+        }
+        return bestIdx;
+      }
+
+      for (let i = 0; i < adjusted.length; i++) {
+        adjusted[i] /= temperature;
+      }
+
+      // Top-K
+      let candidates = Array.from(adjusted, (val, idx) => ({ idx, val }));
+      candidates.sort((a, b) => b.val - a.val);
+
+      if (topK > 0 && topK < candidates.length) {
+        candidates = candidates.slice(0, topK);
+      }
+
+      // Softmax على المرشحين
+      const maxVal = candidates[0].val;
       let sum = 0;
-      for (let i = 0; i < logits.length; i++) {
-        const v = Math.exp((logits[i] - max) / temp);
-        probs[i] = v;
-        sum += v;
+      for (const c of candidates) {
+        c.prob = Math.exp(c.val - maxVal);
+        sum += c.prob;
       }
-      let r = Math.random() * sum;
-      for (let i = 0; i < probs.length; i++) {
-        r -= probs[i];
-        if (r <= 0) return i;
+      for (const c of candidates) c.prob /= sum;
+
+      // Top-P (Nucleus sampling)
+      if (topP > 0 && topP < 1) {
+        let cumProb = 0;
+        const filtered = [];
+        for (const c of candidates) {
+          filtered.push(c);
+          cumProb += c.prob;
+          if (cumProb >= topP) break;
+        }
+        candidates = filtered;
+        let newSum = 0;
+        for (const c of candidates) newSum += c.prob;
+        for (const c of candidates) c.prob /= newSum;
       }
-      return probs.length - 1;
+
+      let r = Math.random();
+      for (const c of candidates) {
+        r -= c.prob;
+        if (r <= 0) return c.idx;
+      }
+      return candidates[candidates.length - 1].idx;
     }
 
     function loadTokenizer(tok) {
@@ -214,7 +270,15 @@
         const tok = await (await fetch("tokenizer.json")).json();
         loadTokenizer(tok);
 
-        session = await ort.InferenceSession.create("model.onnx", {
+        statusEl.textContent = "جاري تنزيل model.onnx (55 MB)...";
+        const modelResp = await fetch(MODEL_URL);
+        if (!modelResp.ok) {
+          throw new Error(`فشل تنزيل المودل (${modelResp.status}). تأكد أن مستودع GitHub مضبوط على Public وليس Private.`);
+        }
+        const modelBuffer = await modelResp.arrayBuffer();
+
+        statusEl.textContent = "جاري تهيئة النموذج...";
+        session = await ort.InferenceSession.create(modelBuffer, {
           executionProviders: ["wasm"]
         });
         inputName = session.inputNames[0];
@@ -232,14 +296,14 @@
       }
     }
 
-    async function generate(prompt, maxNew = 80) {
-      const blockSize = config.block_size || 128;
+    async function generate(prompt, maxNew = 100) {
+      const ctxLimit = config.context_length || config.block_size || 128;
       let ids = encode(prompt);
       if (ids.length === 0) ids = [0];
       const outIds = [];
 
       for (let step = 0; step < maxNew; step++) {
-        const ctx = ids.slice(-blockSize);
+        const ctx = ids.slice(-ctxLimit);
         const tensor = new ort.Tensor("int64", BigInt64Array.from(ctx.map(BigInt)), [1, ctx.length]);
         const feeds = {};
         feeds[inputName] = tensor;
@@ -250,7 +314,14 @@
         const vSize = dims[dims.length - 1];
         const offset = dims.length === 3 ? (dims[1] - 1) * vSize : 0;
         const lastLogits = logitsData.subarray(offset, offset + vSize);
-        const nextId = sampleFromLogits(lastLogits, 0.8);
+
+        const nextId = sampleFromLogits(lastLogits, ids, {
+          temperature: 0.65,
+          topK: 35,
+          topP: 0.9,
+          repetitionPenalty: 1.15
+        });
+
         ids.push(nextId);
         outIds.push(nextId);
         if (step % 3 === 0) await new Promise(r => setTimeout(r, 0));
@@ -295,7 +366,7 @@
       }
 
       try {
-        const reply = await generate(text, 80);
+        const reply = await generate(text, 100);
         botDiv.textContent = reply || "(رد فارغ)";
       } catch (err) {
         console.error(err);
