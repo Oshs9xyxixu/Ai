@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiniGPT - AI Chat</title>
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --card: #171a24;
+      --border: #262b3b;
+      --text: #eef1f7;
+      --muted: #9aa3b2;
+      --accent: #3b82f6;
+      --user: #2563eb;
+      --bot: #1f2433;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 12px 16px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+    }
+    #status { font-size: 12px; color: var(--muted); font-weight: 500; }
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg {
+      max-width: 82%;
+      padding: 10px 14px;
+      border-radius: 14px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 15px;
+    }
+    .user { align-self: flex-start; background: var(--user); }
+    .bot { align-self: flex-end; background: var(--bot); border: 1px solid var(--border); }
+    form {
+      padding: 10px 12px;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+    }
+    input {
+      flex: 1;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 15px;
+      outline: none;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 0 18px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    footer {
+      text-align: center;
+      font-size: 11px;
+      color: var(--muted);
+      padding: 6px 10px;
+      background: var(--card);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <span>MiniGPT</span>
+    <span id="status">جاري تحميل النموذج...</span>
+  </header>
+
+  <div id="chat">
+    <div class="msg bot">أهلاً! النموذج يشتغل مباشرة داخل متصفحك بدون سيرفر.</div>
+  </div>
+
+  <form id="form">
+    <input id="input" placeholder="اكتب رسالتك..." autocomplete="off" disabled />
+    <button id="send" type="submit" disabled>إرسال</button>
+  </form>
+
+  <footer>يعمل محلياً في المتصفح عبر ONNX Runtime Web - Copyright (c) 2026 The Shop (MITNC-1.1)</footer>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    const chatEl = document.getElementById("chat");
+    const formEl = document.getElementById("form");
+    const inputEl = document.getElementById("input");
+    const sendEl = document.getElementById("send");
+
+    let session = null;
+    let config = null;
+    let stoi = {};
+    let itos = {};
+
+    function addMsg(text, cls) {
+      const div = document.createElement("div");
+      div.className = `msg ${cls}`;
+      div.textContent = text;
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      return div;
+    }
+
+    function encode(str) {
+      if (Object.keys(stoi).length > 0) {
+        return Array.from(str).map(ch => stoi[ch] ?? 0);
+      }
+      return Array.from(new TextEncoder().encode(str));
+    }
+
+    function decode(ids) {
+      if (Object.keys(itos).length > 0) {
+        return ids.map(id => itos[id] ?? "").join("");
+      }
+      return new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(ids));
+    }
+
+    function sampleFromLogits(logits, temp = 0.8) {
+      let max = -Infinity;
+      for (let i = 0; i < logits.length; i++) if (logits[i] > max) max = logits[i];
+      const probs = new Float64Array(logits.length);
+      let sum = 0;
+      for (let i = 0; i < logits.length; i++) {
+        const v = Math.exp((logits[i] - max) / temp);
+        probs[i] = v;
+        sum += v;
+      }
+      let r = Math.random() * sum;
+      for (let i = 0; i < probs.length; i++) {
+        r -= probs[i];
+        if (r <= 0) return i;
+      }
+      return probs.length - 1;
+    }
+
+    async function init() {
+      try {
+        config = await (await fetch("config.json")).json();
+        const tok = await (await fetch("tokenizer.json")).json();
+        if (tok.stoi) stoi = tok.stoi;
+        if (tok.itos) itos = tok.itos;
+
+        session = await ort.InferenceSession.create("model.onnx", {
+          executionProviders: ["webgpu", "wasm"]
+        });
+
+        statusEl.textContent = "جاهز ✅";
+        inputEl.disabled = false;
+        sendEl.disabled = false;
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = "فشل التحميل";
+        addMsg("تعذر تحميل ملفات النموذج.", "bot");
+      }
+    }
+
+    async function generate(prompt, maxNew = 80) {
+      const blockSize = config.block_size || 128;
+      let ids = encode(prompt);
+      const outIds = [];
+
+      for (let step = 0; step < maxNew; step++) {
+        const ctx = ids.slice(-blockSize);
+        const tensor = new ort.Tensor("int64", BigInt64Array.from(ctx.map(BigInt)), [1, ctx.length]);
+        const outputs = await session.run({ idx: tensor });
+        const logitsData = outputs.logits.data;
+        const dims = outputs.logits.dims;
+        const vSize = dims[2];
+        const offset = (dims[1] - 1) * vSize;
+        const lastLogits = logitsData.subarray(offset, offset + vSize);
+        const nextId = sampleFromLogits(lastLogits, 0.8);
+        ids.push(nextId);
+        outIds.push(nextId);
+        if (step % 3 === 0) await new Promise(r => setTimeout(r, 0));
+      }
+      return decode(outIds);
+    }
+
+    formEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = inputEl.value.trim();
+      if (!text || !session) return;
+      inputEl.value = "";
+      inputEl.disabled = true;
+      sendEl.disabled = true;
+
+      addMsg(text, "user");
+      const botDiv = addMsg("...", "bot");
+      try {
+        const reply = await generate(text, 80);
+        botDiv.textContent = reply || "(رد فارغ)";
+      } catch (err) {
+        console.error(err);
+        botDiv.textContent = "حدث خطأ أثناء التوليد.";
+      }
+      inputEl.disabled = false;
+      sendEl.disabled = false;
+      inputEl.focus();
+    });
+
+    init();
+  </script>
+</body>
+</html>
