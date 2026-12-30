@@ -1,0 +1,17 @@
+{
+  "context_length": 256,
+  "d_model": 128,
+  "n_heads": 4,
+  "n_layers": 4,
+  "dropout": 0.15,
+  "batch_size": 16,
+  "learning_rate": 0.001,
+  "max_steps": 600,
+  "eval_interval": 100,
+  "eval_iters": 10,
+  "warmup_steps": 50,
+  "weight_decay": 0.1,
+  "grad_clip": 1.0,
+  "seed": 42,
+  "vocab_size": 130
+}
