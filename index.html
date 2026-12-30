@@ -259,21 +259,29 @@
     }
 
     async function init() {
+      let step = "config.json";
       try {
-        config = await (await fetch("config.json")).json();
+        statusEl.textContent = "1/3 جاري تحميل config.json...";
+        const cfgResp = await fetch("config.json");
+        if (!cfgResp.ok) throw new Error(`config.json (${cfgResp.status})`);
+        config = await cfgResp.json();
         if (config.vocab_size) vocabSize = config.vocab_size;
 
-        const tok = await (await fetch("tokenizer.json")).json();
+        step = "tokenizer.json";
+        statusEl.textContent = "2/3 جاري تحميل tokenizer.json...";
+        const tokResp = await fetch("tokenizer.json");
+        if (!tokResp.ok) throw new Error(`tokenizer.json (${tokResp.status})`);
+        const tok = await tokResp.json();
         loadTokenizer(tok);
 
-        statusEl.textContent = "جاري تنزيل model.onnx...";
+        step = "model.onnx";
+        statusEl.textContent = "3/3 جاري تنزيل model.onnx (55 MB)...";
         const modelResp = await fetch(MODEL_URL);
-        if (!modelResp.ok) {
-          throw new Error(`فشل تنزيل المودل (${modelResp.status})`);
-        }
+        if (!modelResp.ok) throw new Error(`model.onnx (${modelResp.status})`);
         const modelBuffer = await modelResp.arrayBuffer();
 
-        statusEl.textContent = "جاري تهيئة النموذج...";
+        step = "تشغيل النموذج";
+        statusEl.textContent = "جاري تشغيل النموذج...";
         session = await ort.InferenceSession.create(modelBuffer, {
           executionProviders: ["wasm"]
         });
@@ -288,7 +296,7 @@
         statusEl.textContent = "جاهز للصور فقط ⚠️";
         inputEl.disabled = false;
         sendEl.disabled = false;
-        addMsg("تنبيه تحميل النموذج: " + err.message, "bot");
+        addMsg(`فشل عند خطوة [${step}]: ${err.message}`, "bot");
       }
     }
 
