@@ -119,6 +119,7 @@
     let config = {};
     let stoi = {};
     let itos = {};
+    let vocabSize = 130;
     let inputName = "idx";
     let outputName = "logits";
 
@@ -132,10 +133,15 @@
     }
 
     function encode(str) {
-      if (Object.keys(stoi).length > 0) {
-        return Array.from(str).map(ch => stoi[ch] ?? 0);
+      const ids = [];
+      for (const ch of Array.from(str)) {
+        if (Object.prototype.hasOwnProperty.call(stoi, ch)) {
+          ids.push(stoi[ch]);
+        } else {
+          ids.push(0);
+        }
       }
-      return Array.from(new TextEncoder().encode(str));
+      return ids.map(id => (id >= 0 && id < vocabSize ? id : 0));
     }
 
     function decode(ids) {
@@ -145,7 +151,7 @@
       if (Object.keys(itos).length > 0) {
         return ids.map(id => itos[id] ?? itos[String(id)] ?? "").join("");
       }
-      return new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(ids));
+      return ids.join(" ");
     }
 
     function sampleFromLogits(logits, temp = 0.8) {
@@ -166,12 +172,40 @@
       return probs.length - 1;
     }
 
+    function loadTokenizer(tok) {
+      if (tok.stoi) {
+        stoi = tok.stoi;
+      } else if (tok.char_to_id) {
+        stoi = tok.char_to_id;
+      } else if (tok.vocab && typeof tok.vocab === "object") {
+        stoi = tok.vocab;
+      } else if (Array.isArray(tok.chars)) {
+        stoi = {};
+        tok.chars.forEach((c, i) => { stoi[c] = i; });
+        itos = tok.chars;
+      } else if (Array.isArray(tok.tokens)) {
+        stoi = {};
+        tok.tokens.forEach((c, i) => { stoi[c] = i; });
+        itos = tok.tokens;
+      }
+
+      if (tok.itos) {
+        itos = tok.itos;
+      } else if (tok.id_to_char) {
+        itos = tok.id_to_char;
+      } else if (!Array.isArray(itos) && Object.keys(itos).length === 0 && Object.keys(stoi).length > 0) {
+        itos = {};
+        for (const [k, v] of Object.entries(stoi)) itos[v] = k;
+      }
+    }
+
     async function init() {
       try {
         config = await (await fetch("config.json")).json();
+        if (config.vocab_size) vocabSize = config.vocab_size;
+
         const tok = await (await fetch("tokenizer.json")).json();
-        if (tok.stoi) stoi = tok.stoi;
-        if (tok.itos) itos = tok.itos;
+        loadTokenizer(tok);
 
         session = await ort.InferenceSession.create("model.onnx", {
           executionProviders: ["wasm"]
@@ -179,7 +213,7 @@
         inputName = session.inputNames[0];
         outputName = session.outputNames[0];
 
-        statusEl.textContent = "جاهز ✅";
+        statusEl.textContent = `جاهز ✅ (${vocabSize})`;
         inputEl.disabled = false;
         sendEl.disabled = false;
       } catch (err) {
